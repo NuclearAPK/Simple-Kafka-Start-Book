@@ -3,7 +3,9 @@
 Для локального старта достаточно одного брокера на `localhost:9092`.
 
 Рекомендуемая минимальная версия платформы 1С - 8.3.24
-Рекомендуемая версия брокера Kafka - 2.5.0
+Рекомендуемая версия брокера Kafka - 2.5.0 и новее. Для чтения топика как очереди (раздел 3.9) нужен Apache Kafka 4.2 или новее.
+
+Примеры книги проверены на версии компоненты 1.10.3. Если у вас версия старше, часть методов из глав 3.1-3.10 может отсутствовать: номер версии, с которой появился метод, указан рядом с ним.
 
 ## 2.2. Подключение внешней компоненты в 1С
 Рекомендуемый способ - изолированный режим подключения, чтобы сбой компоненты не завершал процесс хоста 1С.
@@ -45,32 +47,30 @@
 Серверный вариант отличается синхронным вызовом и обычно используется в фоновых заданиях/серверной логике.
 
 ## 2.3. Запуск Kafka в Docker для локальной разработки
-Для первого запуска используйте простой Docker Compose с Zookeeper и Kafka.
+Для первого запуска используйте простой Docker Compose с одним брокером. Начиная с Kafka 4.0 Zookeeper не нужен: брокер сам выполняет роль контроллера (режим KRaft).
 
 ```yaml
-version: '3'
 services:
-  zookeeper:
-    image: confluentinc/cp-zookeeper:latest
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-    ports:
-      - "2181:2181"
-
   kafka:
-    image: confluentinc/cp-kafka:latest
-    depends_on:
-      - zookeeper
-    environment:
-      KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    image: apache/kafka:4.2.0
     ports:
       - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://localhost:9092"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
 ```
 
-Это минимальная конфигурация, которой достаточно для обучения и локальных тестов.
+Это минимальная конфигурация, которой достаточно для обучения и локальных тестов, включая транзакции (раздел 3.3) и очереди (раздел 3.9). Параметры `TRANSACTION_STATE_LOG_*` и `SHARE_COORDINATOR_*` нужны потому, что по умолчанию Kafka ждет три брокера для служебных топиков.
 
 [Примечание: при запуске в Linux/WSL/Docker Desktop могут понадобиться уточнения сетевых адресов (`KAFKA_ADVERTISED_LISTENERS`) под ваше окружение.]
 
@@ -135,6 +135,8 @@ services:
 Третья ошибка - забыли вызвать `ОстановитьПродюсера()` или `ОстановитьКонсьюмера()`. Это приводит к утечкам ресурсов и нестабильным повторным запускам.
 
 Четвертая ошибка - неправильное ожидание от асинхронной отправки. Метод `ОтправитьСообщение` возвращает результат постановки в очередь, а не подтверждение доставки.
+
+Пятая ошибка - игнорировать результат метода. Каждый метод при ошибке возвращает `Ложь`, `-1` или пустую строку, а причину сохраняет в `ПолучитьСообщениеОбОшибке()`. Если причина - ошибка SSL или аутентификации, компонента сообщит о ней быстро и будет повторять ее при каждом вызове, пока вы не исправите параметры и не инициализируете клиента заново (подробнее - раздел 3.10).
 
 ## 2.6. Локальный Karapace (Schema Registry)
 Если в проекте нужна централизованная версия схем, можно поднять локальный реестр на базе Karapace.
